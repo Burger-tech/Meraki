@@ -64,3 +64,35 @@ jobs:
             baseline/target/diag/*.exe
             baseline/target/release/*.exe
           if-no-files-found: warn
+
+  release:
+    name: Publish binary release (main only)
+    needs: [python, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: victory-windows
+          path: artifact
+      - name: Package Meraki + prebuilt diag runtime (no game data)
+        shell: pwsh
+        run: |
+          $out = 'pkg/Meraki'
+          New-Item -ItemType Directory -Force "$out/runtime" | Out-Null
+          Copy-Item Meraki.pyw, README.md $out
+          $exe = Get-ChildItem artifact -Recurse -Filter victory.exe | Where-Object { $_.FullName -match '[\/]diag[\/]' } | Select-Object -First 1
+          if (-not $exe) { throw 'diag victory.exe missing from build artifact' }
+          Copy-Item $exe.FullName "$out/runtime/victory.exe"
+          Get-ChildItem $out -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path $out).Path.Length + 1))" } | Set-Content "$out/SHA256SUMS.txt"
+          Compress-Archive -Path "$out/*" -DestinationPath "Meraki-win64-build${{ github.run_number }}.zip"
+          New-Item -ItemType Directory -Force pkg/VIctory | Out-Null
+          Copy-Item $exe.FullName pkg/VIctory/victory.exe
+          Compress-Archive -Path pkg/VIctory/* -DestinationPath "VIctory-win64-build${{ github.run_number }}.zip"
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "build-${{ github.run_number }}" "Meraki-win64-build${{ github.run_number }}.zip" "VIctory-win64-build${{ github.run_number }}.zip" --title "Meraki build ${{ github.run_number }}" --notes "Meraki launcher with prebuilt diagnostics runtime. Contains no game data; point it at your own files." --latest --target ${{ github.sha }}

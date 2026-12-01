@@ -137,20 +137,30 @@ def post_system_close(hwnd):
         return False
 
 
+def title_search_roots():
+    """Folders to search for the title: the Meraki Launcher's choice first, then D:."""
+    roots = []
+    chosen = os.environ.get("MERAKI_GAME_DIR", "").strip().strip('"')
+    if chosen:
+        roots.append(Path(chosen))
+    roots.append(Path("D:/"))
+    return roots
+
+
 def detect_title():
-    drive = Path("D:/")
-    for pattern in ("MicrosoftGame.Config", "*/MicrosoftGame.Config"):
-        for manifest in drive.glob(pattern):
-            try:
-                title = ET.parse(manifest).find("./ExecutableList/Executable")
-                if title is None:
+    for root in title_search_roots():
+        for pattern in ("MicrosoftGame.Config", "*/MicrosoftGame.Config"):
+            for manifest in root.glob(pattern):
+                try:
+                    title = ET.parse(manifest).find("./ExecutableList/Executable")
+                    if title is None:
+                        continue
+                    package = manifest.parent.resolve()
+                    exe = (package / title.attrib["Name"]).resolve()
+                    if package in exe.parents and exe.is_file() and exe.suffix.lower() == ".exe":
+                        return str(exe)
+                except (ET.ParseError, OSError, KeyError, ValueError):
                     continue
-                package = manifest.parent.resolve()
-                exe = (package / title.attrib["Name"]).resolve()
-                if package in exe.parents and exe.is_file() and exe.suffix.lower() == ".exe":
-                    return str(exe)
-            except (ET.ParseError, OSError, KeyError, ValueError):
-                continue
     return ""
 
 
@@ -158,6 +168,9 @@ def resolve_runtime():
     """Return the preferred runtime path and its profile, or (None, None)."""
     diag = TARGET / "diag" / "victory.exe"
     release = TARGET / "release" / "victory.exe"
+    bundled = ROOT / "runtime" / "victory.exe"  # prebuilt diag runtime shipped in binary releases
+    if not diag.is_file() and bundled.is_file():
+        return bundled, "diag"
     if diag.is_file():
         return diag, "diag"
     if release.is_file():
