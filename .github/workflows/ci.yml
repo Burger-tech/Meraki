@@ -64,6 +64,11 @@ jobs:
             baseline/target/diag/*.exe
             baseline/target/release/*.exe
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-diag
+          path: baseline/target/diag/victory.exe
+          if-no-files-found: error
 
   release:
     name: Publish binary release (main only)
@@ -76,7 +81,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: victory-windows
+          name: victory-diag
           path: artifact
       - name: Package Meraki + prebuilt diag runtime (no game data)
         shell: pwsh
@@ -84,7 +89,7 @@ jobs:
           $out = 'pkg/Meraki'
           New-Item -ItemType Directory -Force "$out/runtime" | Out-Null
           Copy-Item Meraki.pyw, README.md $out
-          $exe = Get-ChildItem artifact -Recurse -Filter victory.exe | Where-Object { $_.FullName -match '[\/]diag[\/]' } | Select-Object -First 1
+          $exe = Get-Item artifact/victory.exe -ErrorAction SilentlyContinue
           if (-not $exe) { throw 'diag victory.exe missing from build artifact' }
           Copy-Item $exe.FullName "$out/runtime/victory.exe"
           Get-ChildItem $out -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path $out).Path.Length + 1))" } | Set-Content "$out/SHA256SUMS.txt"
